@@ -163,12 +163,12 @@ elif page == "🤖 AI Forecast":
     # Generate forecast
     product_history = df[df["Product"] == forecast_product]
 
-if len(product_history) < 5:
-    st.warning(
-        "Not enough historical data to generate a reliable forecast. "
-        "Please upload at least 5 sales records for this product."
-    )
-    st.stop()
+    if len(product_history) < 5:
+        st.warning(
+            "Not enough historical data to generate a reliable forecast. "
+            "Please upload at least 5 sales records for this product."
+        )
+        st.stop()
     forecast_df = generate_forecast(
         df,
         forecast_product,
@@ -201,13 +201,6 @@ if len(product_history) < 5:
             "Average Daily Demand",
             f"{avg_forecast:.1f}"
         )
-    st.subheader("🤖 AI Confidence")
-
-    confidence = 94.8
-
-    st.progress(confidence / 100)
-
-    st.metric("Prediction Confidence", f"{confidence:.1f}%")   
     st.success(
         f"""
 ### 🤖 AI Recommendation
@@ -296,12 +289,12 @@ elif page == "📄 Reports":
     )
     product_history = df[df["Product"] == forecast_product]
 
-if len(product_history) < 5:
-    st.warning(
-        "Not enough historical data to generate a reliable forecast. "
-        "Please upload at least 5 sales records for this product."
-    )
-    st.stop()
+    if len(product_history) < 5:
+        st.warning(
+            "Not enough historical data to generate a reliable forecast. "
+            "Please upload at least 5 sales records for this product."
+        )
+        st.stop()
     forecast_df = generate_forecast(df, forecast_product, days=7)
     forecast_csv = forecast_df.to_csv(index=False)
 
