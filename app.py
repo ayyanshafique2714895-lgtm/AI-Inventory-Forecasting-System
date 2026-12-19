@@ -2,9 +2,8 @@ import streamlit as st
 import pandas as pd
 
 from src.pdf_report import generate_pdf_report
-from src.recommendations import generate_recommendations
-from src.forecast import generate_forecast
-from src.data_loader import load_data
+import csv
+from planning import read_sales, predict, plan
 from src.analytics import calculate_kpis
 from src.visualizations import (
     get_sales_by_product,
@@ -24,7 +23,19 @@ uploaded_file = st.sidebar.file_uploader(
     type=["csv"]
 )
 
-df = load_data(uploaded_file)
+st.sidebar.caption("CSV fields: Date (YYYY-MM-DD), Product, Category, Units_Sold, Price, Stock_Level. Use one row per product per day, including zero sales.")
+try:
+    df = read_sales(uploaded_file)
+except (csv.Error, ValueError, OverflowError) as exc:
+    st.error(f"Could not load sales. {exc}")
+    st.stop()
+if uploaded_file is None:
+    st.sidebar.info("Sample data · No live inventory connected")
+if df.duplicated(["Product","Date"]).any():
+    st.warning("Multiple records on the same product date. Sales are summed and the last stock entry is used. Check for duplicate rows.")
+span = df.groupby("Product").Date.agg(["min","max","nunique"])
+if ((span["max"]-span["min"]).dt.days+1 > span["nunique"]).any():
+    st.warning("Missing dates are excluded from sales averages. Include zero-sales days to avoid overstating demand.")
 st.sidebar.subheader("Filters")
 
 category_options = ["All Categories"] + list(df["Category"].unique())
@@ -47,6 +58,8 @@ selected_product = st.sidebar.selectbox(
 if selected_product != "All Products":
     df = df[df["Product"] == selected_product]
 total_units, total_revenue, lowest_stock, best_product = calculate_kpis(df)
+latest = df.drop_duplicates("Product", keep="last")
+lowest_stock = latest.Stock_Level.min()
 
 st.sidebar.title("📦 Inventory AI")
 
@@ -84,7 +97,7 @@ if page == "🏠 Dashboard":
     st.subheader("📊 Sales Data")
     st.dataframe(
     df,
-    use_container_width=True,
+    width="stretch",
     height=400
 )
     st.divider()
@@ -118,7 +131,7 @@ elif page == "📊 Analytics":
     st.divider()
 
     st.subheader("📦 Stock Level by Product")
-    stock_by_product = get_stock_by_product(df)
+    stock_by_product = get_stock_by_product(latest)
     st.bar_chart(stock_by_product)
 
     st.divider()
@@ -126,22 +139,6 @@ elif page == "📊 Analytics":
     st.subheader("📉 Sales Trend")
     daily_sales = get_daily_sales(df)
     st.line_chart(daily_sales)
-   # Sales by Product chart
-
-    st.divider()
-
-    st.subheader("💰 Revenue by Product")
-    # Revenue chart
-
-    st.divider()
-
-    st.subheader("📦 Stock Level by Product")
-    # Stock chart
-
-    st.divider()
-
-    st.subheader("📉 Sales Trend")
-    # Trend chart
 
 elif page == "🤖 AI Forecast":
 
@@ -163,30 +160,21 @@ elif page == "🤖 AI Forecast":
     # Generate forecast
     product_history = df[df["Product"] == forecast_product]
 
-    if len(product_history) < 5:
+    if product_history.Date.nunique() < 5:
         st.warning(
             "Not enough historical data to generate a reliable forecast. "
-            "Please upload at least 5 sales records for this product."
+            "Please upload at least 5 distinct sales dates for this product."
         )
         st.stop()
-    forecast_df = generate_forecast(
-        df,
-        forecast_product,
-        days=forecast_days
-    )
-
-    # -------------------------------
-    # AI Summary
-    # -------------------------------
-
+    forecast_df, method, score, count = predict(product_history, forecast_days)
+    st.caption(f"{method} · Forecast starts after the last recorded date.")
+    if score is None:
+        st.info("No error estimate available. Use at least 28 consecutive daily records.")
+    else:
+        st.metric("Mean absolute error", f"{score:.2f} units/day")
+        st.caption(f"Average absolute prediction error on the last {count} recorded days withheld from training. Lower is better.")
     total_forecast = forecast_df["Predicted Units Sold"].sum()
     avg_forecast = forecast_df["Predicted Units Sold"].mean()
-
-    if total_forecast >= 200:
-        demand_trend = "High demand"
-        reorder_quantity = 250
-        priority = "HIGH"
-    
 
     col1, col2 = st.columns(2)
 
@@ -201,25 +189,11 @@ elif page == "🤖 AI Forecast":
             "Average Daily Demand",
             f"{avg_forecast:.1f}"
         )
-    st.success(
-        f"""
-### 🤖 AI Recommendation
-
-Based on historical sales data,
-AI predicts approximately **{total_forecast:.0f} units**
-will be sold during the next
-**{forecast_days} days**.
-
-This forecast can be used to
-support inventory planning.
-"""
-    )
-
     st.subheader("Forecast Table")
 
     st.dataframe(
         forecast_df,
-        use_container_width=True
+        width="stretch"
     )
 
     st.subheader("Forecast Trend")
@@ -233,24 +207,16 @@ support inventory planning.
 elif page == "📦 Inventory Health":
     st.title("📦 Inventory Health")
 
-    recommendations = generate_recommendations(df)
+    st.caption("Enter supplier lead time, extra days for delays and the interval between orders. These are planning assumptions.")
+    a,b,c = st.columns(3)
+    lead = a.number_input("Lead time (days)", 1, 365, 7)
+    safety = b.number_input("Safety stock (days)", 0, 365, 3)
+    cycle = c.number_input("Order interval (days)", 1, 365, 14)
+    table = pd.DataFrame([{"Product": name, **plan(g,lead,safety,cycle)}
+                          for name,g in df.groupby("Product")]).sort_values("Days left")
+    st.dataframe(table, hide_index=True, width="stretch")
+    st.caption("Uses the latest stock and up to 28 recorded sales days per product. At or below the reorder point, order enough for lead time, safety stock and one order interval. Urgent means stock may run out before delivery. Blank days left means no recent sales. Check dates and subtract incoming orders before purchasing.")
 
-    for rec in recommendations:
-        st.subheader(rec["Product"])
-
-        st.write(f"Current Stock: **{rec['Current Stock']}**")
-        st.write(f"Average Daily Sales: **{rec['Average Daily Sales']}**")
-        st.write(f"Estimated Days Left: **{rec['Estimated Days Left']} days**")
-        st.write(f"Suggested Reorder Quantity: **{rec['Suggested Reorder Quantity']} Units**")
-
-        if rec["Priority"] == "HIGH":
-            st.error(f"🚨 {rec['Recommendation']} | Priority: HIGH")
-        elif rec["Priority"] == "MEDIUM":
-            st.warning(f"⚠️ {rec['Recommendation']} | Priority: MEDIUM")
-        else:
-            st.success(f"✅ {rec['Recommendation']} | Priority: LOW")
-
-        st.divider()
 elif page == "📄 Reports":
     st.title("📄 Reports")
     pdf_buffer = generate_pdf_report(
@@ -289,13 +255,13 @@ elif page == "📄 Reports":
     )
     product_history = df[df["Product"] == forecast_product]
 
-    if len(product_history) < 5:
+    if product_history.Date.nunique() < 5:
         st.warning(
             "Not enough historical data to generate a reliable forecast. "
-            "Please upload at least 5 sales records for this product."
+            "Please upload at least 5 distinct sales dates for this product."
         )
         st.stop()
-    forecast_df = generate_forecast(df, forecast_product, days=7)
+    forecast_df = predict(product_history, 7)[0]
     forecast_csv = forecast_df.to_csv(index=False)
 
     st.subheader("📄 Download AI Forecast Report")
