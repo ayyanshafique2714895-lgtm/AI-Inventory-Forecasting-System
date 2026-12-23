@@ -87,3 +87,16 @@ streamlit run app.py
 **Muhammad Ayyan Shafique**
 
 AI & Data Analytics | Inventory Forecasting | Machine Learning
+
+
+## StockArc by Ayyan — research prototype update (December 22, 2026)
+
+**Project developer:** Muhammad Ayyan Shafique
+
+**Public inventory planning demo:** https://ayyanshafique2714895-lgtm.github.io/AI-Inventory-Forecasting-System/
+
+StockArc is an inventory forecasting research and development project intended to support demand forecasting and reorder planning for small and midsize businesses. The public demo is a prototype, not a validated production service.
+
+A separate, locally tested pilot explores an optional 30-day forecasting comparison using a trained M5 scenario model alongside simpler baselines. Automated integration checks on synthetic demand patterns and mocked Shopify responses are development tests, not evidence of real merchant adoption. The updated pilot is not represented as deployed in the public demo.
+
+Independent business adoption, realized cost savings, and reductions in stockouts have not yet been verified. Future evaluation will compare forecasting accuracy against transparent baselines and document any independently measured business outcomes.
